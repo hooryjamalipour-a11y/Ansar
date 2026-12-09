@@ -2343,7 +2343,12 @@
                 const headers = { 'Content-Type': 'application/sdp' };
                 if (bearerToken) headers['Authorization'] = `Bearer ${bearerToken}`;
 
-                const resp = await fetch(whipUrl, {
+                const proxyBase = 'https://whip-proxy.rza-rajaie.workers.dev/?target=';
+                const finalWhipUrl = whipUrl.includes('workers.dev')
+                    ? whipUrl
+                    : proxyBase + encodeURIComponent(whipUrl);
+
+                const resp = await fetch(finalWhipUrl, {
                     method: 'POST',
                     headers,
                     body: pc.localDescription.sdp
