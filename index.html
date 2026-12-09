@@ -370,7 +370,7 @@
                     <span id="live-status-chip" class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400 border border-slate-700">
                         ⚫ آفلاین (آماده شروع لایو)
                     </span>
-                    <div id="recording-status-visible" role="status" aria-live="polite" class="text-[11px] leading-5 text-slate-200 truncate">
+                    <div id="recording-status-visible" role="status" aria-live="polite" class="text-[11px] leading-5 text-slate-200 break-words">
                         آماده پخش زنده و ضبط 720p • صدای ویدیو ۱۳۵٪ | مجری ۴۵٪ | موزیک پس‌زمینه ۲۵٪
                     </div>
                 </div>
@@ -2222,10 +2222,22 @@
             const whipToken = document.getElementById('whip-token-input')?.value?.trim();
             const statusEl = document.getElementById('recording-status-visible');
             if (whipUrl && whipUrl.startsWith('https://')) {
-                if (statusEl) statusEl.textContent = '🔴 لایو شروع شد • در حال اتصال به سرور WHIP…';
-                connectWhipBroadcast(whipUrl, whipToken);
+                if (chip) {
+                    chip.className = 'shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-black border border-amber-300 animate-pulse';
+                    chip.textContent = '⏳ در حال اتصال به سرور لایو...';
+                }
+                if (statusEl) statusEl.textContent = '⏳ در حال ارسال استریم به سرور WHIP (لطفاً چند ثانیه صبر کنید)…';
+                const ok = await connectWhipBroadcast(whipUrl, whipToken);
+                if (!ok) {
+                    stopLiveBroadcast(true);
+                    return;
+                }
             } else {
-                if (statusEl) statusEl.textContent = '🔴 لایو شروع شد! خروجی 720p آماده است (برای پخش بدون نوار ابزار، روی «⛶ تمام‌صفحه» بزنید).';
+                if (chip) {
+                    chip.className = 'shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-600 text-white border border-amber-400';
+                    chip.textContent = '🟡 لایو داخلی استودیو (بدون WHIP)';
+                }
+                if (statusEl) statusEl.textContent = '🟡 آدرس WHIP وارد نشده! الان فقط حالت داخلی استودیو روشن است و هنوز به یوتیوب وصل نشده‌اید.';
             }
 
             if (state.liveTimerInterval) clearInterval(state.liveTimerInterval);
@@ -2239,7 +2251,7 @@
             }, 1000);
         }
 
-        function stopLiveBroadcast() {
+        function stopLiveBroadcast(keepErrorMsg = false) {
             state.isLive = false;
             if (state.liveTimerInterval) {
                 clearInterval(state.liveTimerInterval);
@@ -2277,16 +2289,22 @@
             const pgmTitle = document.getElementById('pgm-monitor-title');
             if (pgmTitle) pgmTitle.textContent = 'PROGRAM (PGM) • پیش‌نمایش آنتن';
 
-            const statusEl = document.getElementById('recording-status-visible');
-            if (statusEl) statusEl.textContent = 'پخش زنده متوقف شد. برای شروع مجدد روی «شروع لایو» بزنید.';
+            if (!keepErrorMsg) {
+                const statusEl = document.getElementById('recording-status-visible');
+                if (statusEl) statusEl.textContent = 'پخش زنده متوقف شد. برای شروع مجدد روی «شروع لایو» بزنید.';
+            } else if (chip) {
+                chip.className = 'shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-red-950 text-red-300 border border-red-500/60';
+                chip.textContent = '❌ اتصال لایو برقرار نشد';
+            }
         }
 
         async function connectWhipBroadcast(whipUrl, bearerToken) {
             const statusEl = document.getElementById('recording-status-visible');
+            const chip = document.getElementById('live-status-chip');
             try {
                 const cPgm = document.getElementById('canvas-pgm');
                 const captureFn = cPgm.captureStream || cPgm.mozCaptureStream;
-                if (!captureFn) throw new Error('captureStream پشتیبانی نمی‌شود');
+                if (!captureFn) throw new Error('مرورگر از captureStream پشتیبانی نمی‌کند');
                 const stream = captureFn.call(cPgm, 30);
                 const audioTrack = state.destNode?.stream?.getAudioTracks?.()[0];
                 if (audioTrack) stream.addTrack(audioTrack);
@@ -2295,8 +2313,32 @@
                 state.whipPeerConn = pc;
                 stream.getTracks().forEach(t => pc.addTrack(t, stream));
 
+                pc.onconnectionstatechange = () => {
+                    if (pc.connectionState === 'connected') {
+                        if (chip) {
+                            chip.className = 'shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-red-600 text-white border border-red-400 animate-pulse';
+                            chip.textContent = '🔴 لایو زنده روی سرور (ON AIR)';
+                        }
+                        if (statusEl) statusEl.textContent = '✅ استریم WHIP با موفقیت متصل شد و الان روی آنتن هستید!';
+                    } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+                        if (statusEl) statusEl.textContent = `⚠️ اتصال سرور لایو قطع شد (${pc.connectionState}). وضعیت VPN یا اینترنت را چک کنید.`;
+                    }
+                };
+
                 const offer = await pc.createOffer();
                 await pc.setLocalDescription(offer);
+
+                // Wait for ICE candidates gathering before sending WHIP POST (required by WHIP servers)
+                await new Promise((resolve) => {
+                    if (pc.iceGatheringState === 'complete') { resolve(); return; }
+                    const timer = setTimeout(resolve, 2500);
+                    pc.addEventListener('icegatheringstatechange', () => {
+                        if (pc.iceGatheringState === 'complete') {
+                            clearTimeout(timer);
+                            resolve();
+                        }
+                    });
+                });
 
                 const headers = { 'Content-Type': 'application/sdp' };
                 if (bearerToken) headers['Authorization'] = `Bearer ${bearerToken}`;
@@ -2306,12 +2348,29 @@
                     headers,
                     body: pc.localDescription.sdp
                 });
-                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                if (!resp.ok) {
+                    const errBody = await resp.text().catch(() => '');
+                    throw new Error(`HTTP ${resp.status}${errBody ? ' - ' + errBody.slice(0, 80) : ''}`);
+                }
                 const answerSdp = await resp.text();
                 await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
-                if (statusEl) statusEl.textContent = '🔴 لایو WHIP با موفقیت به سرور متصل و روی آنتن رفت!';
+                if (chip) {
+                    chip.className = 'shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-red-600 text-white border border-red-400 animate-pulse';
+                    chip.textContent = '🔴 لایو زنده روی سرور (ON AIR)';
+                }
+                if (statusEl) statusEl.textContent = '✅ اتصال WHIP با سرور برقرار شد! استریم در حال ارسال به یوتیوب است.';
+                return true;
             } catch (err) {
-                if (statusEl) statusEl.textContent = `🔴 حالت لایو استودیو فعال است (اتصال WHIP برقرار نشد: ${err.message})`;
+                if (state.whipPeerConn) {
+                    try { state.whipPeerConn.close(); } catch (e) {}
+                    state.whipPeerConn = null;
+                }
+                const msg = err?.message || String(err);
+                const hint = msg.includes('Failed to fetch')
+                    ? ' (VPN روی گوشی کارگردان روشن باشد یا سرور WHIP اجازه اتصال مستقیم مرورگر/CORS نمی‌دهد)'
+                    : '';
+                if (statusEl) statusEl.textContent = `❌ لایو روی سرور نرفت! خطای WHIP: ${msg}${hint}`;
+                return false;
             }
         }
 
