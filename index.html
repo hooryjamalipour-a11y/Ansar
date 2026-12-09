@@ -583,7 +583,7 @@
                                 <span id="yt-chat-status" class="text-[10px] text-slate-400 font-mono">غیرفعال</span>
                             </div>
                             <div class="flex flex-wrap gap-1.5">
-                                <input id="yt-api-key" type="password" placeholder="YouTube API Key" class="flex-1 min-w-[120px] bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-white outline-none font-mono">
+                                <input id="yt-api-key" type="password" oninput="saveLiveCredentials()" placeholder="YouTube API Key (ذخیره خودکار)" class="flex-1 min-w-[120px] bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-white outline-none font-mono">
                                 <input id="yt-video-id" type="text" placeholder="Video ID لایو یوتیوب" class="w-36 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-white outline-none font-mono">
                                 <button type="button" id="btn-yt-connect" onclick="toggleYouTubeChatConnection()" class="bg-red-600 hover:bg-red-500 text-white text-[11px] font-bold px-3 py-1 rounded">اتصال چت</button>
                             </div>
@@ -828,8 +828,8 @@
                                 </label>
                             </div>
                             <div class="flex flex-wrap gap-1.5">
-                                <input id="whip-endpoint-input" type="url" placeholder="آدرس WHIP سرور لایو (مثلاً Cloudflare / Livepeer / MediaMTX)" class="flex-1 min-w-[160px] bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[10px] text-white outline-none font-mono">
-                                <input id="whip-token-input" type="password" placeholder="Stream Key / Bearer Token" class="w-36 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[10px] text-white outline-none font-mono">
+                                <input id="whip-endpoint-input" type="url" oninput="saveLiveCredentials()" placeholder="آدرس WHIP ثابت (مثلاً Livepeer — فقط یک‌بار وارد کنید)" class="flex-1 min-w-[160px] bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[10px] text-white outline-none font-mono">
+                                <input id="whip-token-input" type="password" oninput="saveLiveCredentials()" placeholder="Bearer Token (در صورت نیاز)" class="w-36 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[10px] text-white outline-none font-mono">
                             </div>
                             <p class="text-[9px] text-slate-400 leading-relaxed">
                                 اگر آدرس WHIP وارد کنید، استریم 720p با صدای میکس‌شده مستقیم ارسال می‌شود؛ در غیر این صورت حالت استودیو لایو فعال شده و می‌توانید خروجی تمام‌صفحه را در YouTube/PRISM/OBS پخش کنید.
@@ -4289,8 +4289,34 @@
             document.getElementById('qr-modal').classList.toggle('hidden', !show);
         }
 
+        function saveLiveCredentials() {
+            try {
+                const whipUrl = document.getElementById('whip-endpoint-input')?.value?.trim() || '';
+                const whipToken = document.getElementById('whip-token-input')?.value?.trim() || '';
+                const ytKey = document.getElementById('yt-api-key')?.value?.trim() || '';
+                localStorage.setItem('prism_v7_whip_url', whipUrl);
+                localStorage.setItem('prism_v7_whip_token', whipToken);
+                localStorage.setItem('prism_v7_yt_key', ytKey);
+            } catch (e) {}
+        }
+
+        function loadLiveCredentials() {
+            try {
+                const whipUrl = localStorage.getItem('prism_v7_whip_url') || '';
+                const whipToken = localStorage.getItem('prism_v7_whip_token') || '';
+                const ytKey = localStorage.getItem('prism_v7_yt_key') || '';
+                const uEl = document.getElementById('whip-endpoint-input');
+                const tEl = document.getElementById('whip-token-input');
+                const yEl = document.getElementById('yt-api-key');
+                if (uEl && whipUrl) uEl.value = whipUrl;
+                if (tEl && whipToken) tEl.value = whipToken;
+                if (yEl && ytKey) yEl.value = ytKey;
+            } catch (e) {}
+        }
+
         window.addEventListener('DOMContentLoaded', () => {
             setCam1Rotation(270);
+            loadLiveCredentials();
             try {
                 const params = new URLSearchParams(window.location.search);
                 const connectPin = params.get('connect');
